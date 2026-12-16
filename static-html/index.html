@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Campus IT Manager</title>
+<style>
+:root{--g:#0b4f36;--g2:#073b2a;--bg:#f7f4ec;--ln:#e3dccb;--mu:#6b6b60}
+*{box-sizing:border-box}body{margin:0;font:14px system-ui,sans-serif;background:var(--bg);color:#1c1c18}
+header{display:flex;flex-wrap:wrap;gap:4px;align-items:center;background:var(--g2);padding:8px 14px;position:sticky;top:0}
+header b{color:#e8d49a;margin-right:10px}header a,header button{color:#eee;text-decoration:none;padding:6px 10px;border-radius:8px;background:none;border:0;font:inherit;cursor:pointer}
+header a:hover,header button:hover{background:#ffffff22}main{max-width:1100px;margin:auto;padding:16px}
+h1{font-size:22px;margin:6px 0 14px}h2{font-size:16px;margin:22px 0 8px}
+.c{background:#fff;border:1px solid var(--ln);border-radius:12px;padding:14px;margin-bottom:12px}
+.g{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.n{font-size:26px;font-weight:700;color:var(--g)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--ln);font-size:13px}th{color:var(--mu);font-size:11px;text-transform:uppercase}
+input,select,textarea{padding:8px;border:1px solid var(--ln);border-radius:8px;font:inherit;width:100%}
+.f{display:flex;flex-wrap:wrap;gap:8px}.f>*{flex:1;min-width:130px}
+button.p,a.p{background:var(--g);color:#fff;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;text-decoration:none;display:inline-block}
+button.r{background:#c0262d}.mu{color:var(--mu)}.er{color:#c0262d}
+.s{padding:2px 8px;border-radius:99px;font-size:11px;background:#eee}.s.working,.s.completed,.s.closed{background:#d9f2e3}.s.faulty,.s.open,.s.critical{background:#fbdcdc}.s.under_maintenance,.s.in_progress,.s.pending{background:#fdeccb}
+.fix{color:#1c6b43;margin:4px 0 0}.lb{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.lb div{border:1px solid #888;border-radius:6px;padding:8px;display:flex;gap:8px;align-items:center;break-inside:avoid;background:#fff}.lb svg{width:80px;height:80px}
+@media print{header,.np{display:none}body{background:#fff}}
+</style></head><body>
+<header id="h"></header><main id="m"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+const SB_URL="https://qkvthquwjozgmghhrjyu.supabase.co", SB_KEY="sb_publishable_yVEuzb24obtGXEvA-ic_UQ_VSOHEJFO";   // <-- fill these two
+let sb,READY=false;
+try{
+  if(typeof supabase==="undefined")throw new Error("Supabase library ஏற்றப்படவில்லை — internet / CDN-ஐச் சரிபார்க்கவும்.");
+  if(!/^https:\/\/[^\s"']+$/.test(SB_URL.trim())||/PASTE/.test(SB_KEY))throw new Error("index.html-ல் SB_URL மற்றும் SB_KEY-ஐ நிரப்பவும் (Supabase → Project Settings → API). URL https:// உடன் தொடங்க வேண்டும்.");
+  sb=supabase.createClient(SB_URL.trim(),SB_KEY.trim());READY=true;
+}catch(e){document.body.insertAdjacentHTML("afterbegin","<p style='padding:20px;color:#c0262d;font-size:16px'>"+e.message+"</p>")}
+const $=s=>document.querySelector(s), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const one=x=>Array.isArray(x)?x[0]:x, L=l=>l?`${one(l.buildings)?.name||""} / ${l.lab_name||l.room_number||"Room"}`:"-";
+const B=s=>`<span class="s ${s}">${String(s||"").replace(/_/g," ")}</span>`;
+const run=p=>p.then(r=>{if(r.error){alert(r.error.message);throw r.error}return r});
+const cnt=(t,f)=>{let q=sb.from(t).select("id",{count:"exact",head:true});return (f?f(q):q).then(r=>r.count||0)};
+const qr=t=>{const q=qrcode(0,"M");q.addData(t);q.make();return q.createSvgTag(3)};
+const link=id=>location.origin+location.pathname+"#/asset/"+id;
+let me={id:"",roles:[]},admin=false;
+
+async function boot(){
+  const{data:{session}}=await sb.auth.getSession();
+  if(!session){$("#h").innerHTML="";return login()}
+  me.id=session.user.id;
+  const r=await sb.rpc("app_context");
+  me.roles=r.error?((await sb.from("user_roles").select("role").eq("user_id",me.id)).data||[]).map(x=>x.role):(r.data.roles||[]);
+  admin=me.roles.includes("system_admin");
+  $("#h").innerHTML=`<b>Campus IT</b><a href="#/">Dashboard</a><a href="#/assets">Assets</a><a href="#/assets?cat=Computer">Computers</a><a href="#/assets?cat=Printer">Printers</a><a href="#/tickets">Tickets</a><a href="#/scan">Scan</a><a href="#/labels">QR labels</a><button onclick="sb.auth.signOut().then(()=>boot())">Sign out</button>`;
+  go();
+}
+function login(){
+  $("#m").innerHTML=`<div class="c" style="max-width:380px;margin:60px auto"><h1>Campus IT Manager</h1><form onsubmit="return doLogin(this)"><p><input name=e type=email placeholder="Email" required></p><p><input name=p type=password placeholder="Password" required></p><button class="p">Sign in</button> <span id=le class=er></span></form></div>`;
+}
+async function doLogin(f){const{error}=await sb.auth.signInWithPassword({email:f.e.value,password:f.p.value});if(error)$("#le").textContent=error.message;else boot();return false}
+
+const R={};
+R.home=async()=>{
+  const[t,w,x,o,rt]=await Promise.all([cnt("assets"),cnt("assets",q=>q.eq("status","working")),cnt("assets",q=>q.in("status",["faulty","under_maintenance"])),
+    cnt("maintenance_tickets",q=>q.in("status",["open","pending","in_progress","waiting_for_approval"])),
+    sb.from("maintenance_tickets").select("id,ticket_no,description,status,complaint_date,assets(id,asset_code)").order("created_at",{ascending:false}).limit(6)]);
+  return `<h1>Dashboard</h1><div class="g">${[["Total assets",t],["Working",w],["Needs attention",x],["Open tickets",o]].map(a=>`<div class="c"><div class="mu">${a[0]}</div><div class="n">${a[1]}</div></div>`).join("")}</div>
+  <h2>Recent problems</h2><div class="c"><table>${(rt.data||[]).map(r=>`<tr><td>#${r.ticket_no}</td><td><a href="#/asset/${one(r.assets)?.id}">${esc(one(r.assets)?.asset_code)}</a></td><td>${esc(r.description)}</td><td>${B(r.status)}</td><td class=mu>${r.complaint_date}</td></tr>`).join("")||"<tr><td class=mu>No tickets yet</td></tr>"}</table></div>`;
+};
+R.assets=async(_,q)=>{
+  const cat=q.get("cat")||"",s=(q.get("q")||"").replace(/[,()%]/g," ").trim(),pg=Math.max(1,+q.get("p")||1),P=50;
+  const cs=cat?"asset_categories!inner(name)":"asset_categories(name)";
+  const f=(sel,o)=>{let x=sb.from("assets").select(sel,o);if(cat)x=x.eq("asset_categories.name",cat);if(s)x=x.or(`asset_code.ilike.%${s}%,name.ilike.%${s}%,serial_number.ilike.%${s}%`);return x};
+  const[cats,m]=await Promise.all([sb.from("asset_categories").select("id,name"),
+    f(`id,asset_code,name,brand,model,status,warranty_expiry,${cs},locations(lab_name,room_number,buildings(name))`,{count:"exact"}).order("created_at",{ascending:false}).range((pg-1)*P,pg*P-1)]);
+  const n=m.count||0,pages=Math.ceil(n/P)||1,h=p=>`#/assets?cat=${encodeURIComponent(cat)}&q=${encodeURIComponent(s)}&p=${p}`;
+  return `<h1>${esc(cat||"All")} assets <span class=mu>(${n})</span></h1>
+  <form class="c f" onsubmit="location.hash='#/assets?cat='+encodeURIComponent(this.c.value)+'&q='+encodeURIComponent(this.q.value);return false"><input name=q value="${esc(s)}" placeholder="Search ID, name, serial"><select name=c><option value="">All categories</option>${(cats.data||[]).map(c=>`<option ${c.name==cat?"selected":""}>${esc(c.name)}</option>`).join("")}</select><button class=p>Filter</button></form>
+  ${admin?`<details class=c><summary><b>+ Add asset</b></summary><form class=f style="margin-top:10px" onsubmit="return addAsset(this)"><input name=asset_code placeholder="Asset ID *" required><select name=category_id required><option value="">Category *</option>${(cats.data||[]).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select><input name=name placeholder=Name><input name=brand placeholder=Brand><input name=model placeholder=Model><input name=serial_number placeholder=Serial><button class=p>Add</button></form></details>`:""}
+  <div class="c" style="overflow-x:auto"><table><tr><th>ID<th>Name<th>Category<th>Brand/Model<th>Location<th>Status</tr>${(m.data||[]).map(a=>`<tr><td><a href="#/asset/${a.id}"><b>${esc(a.asset_code)}</b></a><td>${esc(a.name)}<td>${esc(one(a.asset_categories)?.name)}<td>${esc([a.brand,a.model].filter(Boolean).join(" "))}<td>${esc(L(a.locations))}<td>${B(a.status)}</tr>`).join("")||"<tr><td class=mu>No assets found</tr>"}</table>
+  <p class="mu np">Page ${pg}/${pages} ${pg>1?`<a href="${h(pg-1)}">← Prev</a>`:""} ${pg<pages?`<a href="${h(pg+1)}">Next →</a>`:""}</p></div>`;
+};
+async function addAsset(f){const v=k=>f[k].value.trim()||null;await run(sb.from("assets").insert({asset_code:v("asset_code"),category_id:v("category_id"),name:v("name"),brand:v("brand"),model:v("model"),serial_number:v("serial_number")}));go();return false}
+R.asset=async id=>{
+  const[a,t,h]=await Promise.all([sb.from("assets").select("*,asset_categories(name),locations(lab_name,room_number,buildings(name))").eq("id",id).maybeSingle(),
+    sb.from("maintenance_tickets").select("id,ticket_no,description,status,priority,complaint_date,completed_on,resolution,cost").eq("asset_id",id).order("created_at",{ascending:false}),
+    sb.from("asset_component_history").select("*").eq("asset_id",id).order("replaced_on",{ascending:false})]);
+  const x=a.data;if(!x)return"<p class=er>Asset not found</p>";
+  return `<h1>${esc(x.asset_code)} ${B(x.status)}</h1><div class="g"><div class=c>${[["Name",x.name],["Category",one(x.asset_categories)?.name],["Brand / Model",[x.brand,x.model].filter(Boolean).join(" ")],["Serial",x.serial_number],["Location",L(x.locations)],["Warranty till",x.warranty_expiry]].map(r=>`<p><span class=mu>${r[0]}</span><br>${esc(r[1]||"—")}</p>`).join("")}</div>
+  <div class=c style="text-align:center">${qr(link(id))}<p class=mu>Scan to open this asset</p><button class="p np" onclick="location.hash='#/labels?id=${id}'">Print label</button></div></div>
+  <h2>Report a problem</h2><form class="c f" onsubmit="return report(this,'${id}','${x.department_id||""}')"><textarea name=d rows=2 required placeholder="What is the problem?" style="flex-basis:100%"></textarea><select name=pr><option>low<option selected>medium<option>high<option>critical</select><button class="p r">Send to IT admin</button></form>
+  <h2>Problems &amp; fixes</h2>${(t.data||[]).map(r=>`<div class=c><b>#${r.ticket_no}</b> ${B(r.status)} ${B(r.priority)} <span class=mu>${r.complaint_date}${r.completed_on?" → "+r.completed_on:""}</span><p>Problem: ${esc(r.description)}</p><p class=fix>Fix / what was changed: ${esc(r.resolution)||'<span class=mu>Not resolved yet</span>'}</p>
+  ${admin?`<form class=f onsubmit="return upd(this,'${r.id}')"><select name=s>${["open","pending","in_progress","waiting_for_approval","completed","closed"].map(s=>`<option ${s==r.status?"selected":""}>${s}</option>`).join("")}</select><input name=r value="${esc(r.resolution||"")}" placeholder="Fix / what was changed"><input name=c type=number value="${r.cost??""}" placeholder="Cost ₹"><button class=p>Update</button></form>`:""}</div>`).join("")||"<p class=mu>No problems recorded.</p>"}
+  <h2>Parts replaced</h2><div class=c><table><tr><th>Date<th>Part<th>Old<th>New<th>Reason</tr>${(h.data||[]).map(r=>`<tr><td>${r.replaced_on}<td>${esc(r.component_type)}<td>${esc(r.old_value)}<td>${esc(r.new_value)}<td>${esc(r.reason)}</tr>`).join("")||"<tr><td class=mu>None</tr>"}</table>
+  ${admin?`<form class=f style="margin-top:8px" onsubmit="return part(this,'${id}')"><input name=t placeholder="Part *" required><input name=o placeholder=Old><input name=n placeholder=New><input name=r placeholder=Reason><button class=p>Record</button></form>`:""}</div>`;
+};
+async function report(f,id,dep){await run(sb.from("maintenance_tickets").insert({asset_id:id,description:f.d.value,priority:f.pr.value,reported_by:me.id,department_id:dep||null}));alert("Reported. IT admin has been notified.");go();return false}
+async function upd(f,id){await run(sb.from("maintenance_tickets").update({status:f.s.value,resolution:f.r.value||null,cost:f.c.value||null}).eq("id",id));go();return false}
+async function part(f,id){await run(sb.from("asset_component_history").insert({asset_id:id,component_type:f.t.value,old_value:f.o.value||null,new_value:f.n.value||null,reason:f.r.value||null,replaced_by:me.id}));go();return false}
+R.tickets=async()=>{
+  const r=await sb.from("maintenance_tickets").select("ticket_no,description,status,priority,complaint_date,resolution,assets(id,asset_code)").order("created_at",{ascending:false}).limit(100);
+  return `<h1>Tickets</h1><div class=c style="overflow-x:auto"><table><tr><th>#<th>Asset<th>Problem<th>Fix<th>Status<th>Date</tr>${(r.data||[]).map(t=>`<tr><td>${t.ticket_no}<td><a href="#/asset/${one(t.assets)?.id}">${esc(one(t.assets)?.asset_code)}</a><td>${esc(t.description)}<td>${esc(t.resolution)}<td>${B(t.status)}<td class=mu>${t.complaint_date}</tr>`).join("")}</table></div>`;
+};
+R.scan=async()=>`<h1>Scan an asset</h1><div class=c><video id=v playsinline muted style="width:100%;max-width:420px;display:none"></video><p><button class=p onclick="cam()">Start camera</button> <span id=sm class=er></span></p></div>
+  <form class="c f" onsubmit="open2(this.c.value);return false"><input name=c autofocus placeholder="Type or scan asset ID (USB barcode gun works)"><button class=p>Open</button></form>`;
+async function open2(t){t=t.trim();if(!t)return;const m=t.match(/#\/asset\/([0-9a-f-]{36})/i);if(m){location.hash="#/asset/"+m[1];return}
+  const r=await sb.from("assets").select("id").ilike("asset_code",t.replace(/[\\%_]/g,"\\$&")).limit(1).maybeSingle();
+  r.data?location.hash="#/asset/"+r.data.id:alert("No asset found for "+t)}
+let stream;async function cam(){
+  if(!window.BarcodeDetector||!navigator.mediaDevices){$("#sm").textContent="Camera scan not supported here — use your phone camera app or type the ID.";return}
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});const v=$("#v");v.style.display="block";v.srcObject=stream;await v.play();
+  const d=new BarcodeDetector({formats:["qr_code","code_128","code_39","ean_13"]});const iv=setInterval(async()=>{const r=await d.detect(v).catch(()=>[]);if(r.length){clearInterval(iv);stream.getTracks().forEach(t=>t.stop());open2(r[0].rawValue)}},300)}
+  catch{$("#sm").textContent="Camera blocked (needs https or localhost)."}}
+R.labels=async(_,q)=>{
+  const id=q.get("id"),cat=q.get("cat")||"";let x=sb.from("assets").select(`id,asset_code,name,locations(lab_name,room_number,buildings(name)),${cat?"asset_categories!inner(name)":"asset_categories(name)"}`).order("asset_code").limit(120);
+  if(id)x=x.eq("id",id);if(cat)x=x.eq("asset_categories.name",cat);const r=await x;
+  return `<p class=np><button class=p onclick=print()>Print labels</button> <span class=mu>${(r.data||[]).length} labels</span></p><div class=lb>${(r.data||[]).map(a=>`<div>${qr(link(a.id))}<span><b>${esc(a.asset_code)}</b><br>${esc(a.name)}<br><small class=mu>${esc(L(a.locations))}</small></span></div>`).join("")}</div>`;
+};
+async function go(){
+  const[p,qs]=(location.hash.slice(2)||"home").split("?"),a=p.split("/"),f=R[a[0]]||R.home;
+  try{$("#m").innerHTML=await f(a[1],new URLSearchParams(qs||""))}catch(e){$("#m").innerHTML="<p class=er>"+esc(e.message)+"</p>"}
+}
+addEventListener("hashchange",()=>$("#h").innerHTML&&go());
+READY&&boot();
+</script></body></html>
